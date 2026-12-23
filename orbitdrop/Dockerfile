@@ -13,7 +13,10 @@ RUN python3 -m venv .venv && .venv/bin/pip install --no-cache-dir -r requirement
 
 FROM base AS app
 COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
+# SQLite's Node module is compiled here; the compiler does not stay in the image.
+RUN apt-get update && apt-get install -y --no-install-recommends make g++ \
+ && npm ci --no-audit --no-fund \
+ && apt-get purge -y --auto-remove make g++ && rm -rf /var/lib/apt/lists/*
 COPY . .
 RUN node scripts/fetch-model.mjs && npm run build && npm prune --omit=dev --no-audit --no-fund \
  && rm -rf .next/cache && mkdir -p data && chown node:node data

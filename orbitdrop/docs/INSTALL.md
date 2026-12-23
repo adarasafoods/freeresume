@@ -6,7 +6,7 @@ Built and tested on Ubuntu 24.04 with Node 24 and Python 3.12. On Windows, use D
 sudo apt install ffmpeg libreoffice-writer libreoffice-calc libreoffice-impress imagemagick ghostscript qpdf poppler-utils 7zip \
   libimage-exiftool-perl libheif-examples libheif-plugin-libde265 libheif-plugin-x265 libheif-plugin-aomenc \
   tesseract-ocr tesseract-ocr-fra tesseract-ocr-deu tesseract-ocr-spa tesseract-ocr-ita tesseract-ocr-por tesseract-ocr-nld \
-  fonts-liberation fonts-dejavu-core fonts-noto-core python3-venv
+  fonts-liberation fonts-dejavu-core fonts-noto-core python3-venv build-essential
 cd orbitdrop
 npm ci
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
