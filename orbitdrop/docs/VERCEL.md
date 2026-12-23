@@ -11,6 +11,18 @@ This version works on the free Hobby plan, which is for personal, non-commercial
 
 On an iPhone the Home Screen app and Safari keep separate files, so always use the Home Screen app.
 
+## Automatic deploys
+
+1. In the project, open **Settings › Git** and connect this repository.
+2. In **Settings › Environments › Production**, check that the branch is the one that holds `orbitdrop`.
+3. This repository also holds another site, so set **Settings › Git › Ignored Build Step** to a custom command. It builds only the production branch, and only when something in `orbitdrop` changed:
+
+```sh
+[ "$VERCEL_ENV" = production ] || exit 0; [ "$VERCEL_GIT_PREVIOUS_SHA" = "$VERCEL_GIT_COMMIT_SHA" ] || ! git diff --quiet "$VERCEL_GIT_PREVIOUS_SHA" HEAD -- . && exit 1; exit 0
+```
+
+If a build fails, the version that was live stays live.
+
 ## Limits
 
 - One conversion: up to 1 GB in and out, and just under five minutes. OrbitDrop has to stay open while it runs. If it is cut off, it starts again when you reopen it.
