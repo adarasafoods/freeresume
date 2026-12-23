@@ -18,8 +18,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends make g++ \
  && npm ci --no-audit --no-fund \
  && apt-get purge -y --auto-remove make g++ && rm -rf /var/lib/apt/lists/*
 COPY . .
+# The build opens a scratch database: remove it, so each installation creates its own data and key.
 RUN node scripts/fetch-model.mjs && npm run build && npm prune --omit=dev --no-audit --no-fund \
- && rm -rf .next/cache && mkdir -p data && chown node:node data
+ && rm -rf .next/cache data && mkdir -p data && chown node:node data
 ENV NODE_ENV=production HOME=/tmp
 USER node
 EXPOSE 3000

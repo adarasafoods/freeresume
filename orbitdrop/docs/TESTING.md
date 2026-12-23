@@ -29,3 +29,5 @@ npm run build && npm run test:ui   # real browser, desktop and phone
 - Tested in Chromium with phone emulation. Real iPhones, and Safari and Firefox, have not been tested.
 
 **Interface** is in English. The language setting changes dates and numbers.
+
+**Docker** was tested, including HTTPS and the setup script, on an Ubuntu base without Chromium. The published Debian base with Chromium has not been built yet, and neither has a certificate been requested for a real domain.

@@ -10,15 +10,18 @@ By default only the same computer can open it. Browsers allow passkeys, copying 
 
 **Private, recommended: a VPN such as Tailscale.** Install it on the server and phone, then run `tailscale serve --bg 3000`. Put the `https://…ts.net` address it prints in `APP_URL`. Only your devices can connect, so people outside cannot open share or signing links.
 
-**Public, if others should open your links:** point a domain at the server, open ports 80 and 443, then set:
+**A normal website, on a rented server.** Works from any device, and others can open your links.
 
-```ini
-APP_URL=https://files.example.com
-DOMAIN=files.example.com
-TRUST_PROXY=1
+1. Rent a server with Ubuntu 24.04, 4 GB of memory, 2 processor cores and 40 GB of disk or more. Open ports 80 and 443 if it has a firewall.
+2. In your domain's DNS settings, add an `A` record such as `files.example.com` pointing to the server's IP address.
+3. On the server, run:
+
+```sh
+git clone <this repository> orbit && cd orbit/orbitdrop
+sudo bash scripts/setup-server.sh files.example.com
 ```
 
-Run `docker compose --profile https up -d --build`. Caddy obtains and renews the certificate.
+It installs Docker, creates the settings and keys, builds the app and obtains the HTTPS certificate. At the end it prints your address, the setup code and the encryption key. Create your account straight away, and keep the key somewhere safe.
 
 `APP_URL` must be exactly the address you type. If it changes, old links and passkeys stop working.
 
@@ -39,7 +42,7 @@ docker compose start
 
 ## Updating
 
-Back up, get the new source, then `docker compose up -d --build`. The database upgrades itself.
+Back up, get the new source, then run `setup-server.sh` again (or `docker compose up -d --build`). The database upgrades itself.
 
 ## Optional services
 
