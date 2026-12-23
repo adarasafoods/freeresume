@@ -1,5 +1,6 @@
 // Drives the built app in a real browser: npm run build, then npm run test:ui
 // DEVICE=1 drives the on-device build instead: npm run build:device, then npm run test:ui:device
+// LIVE=https://address ORBIT_ACCESS_CODE=... with DEVICE=1 drives a deployed on-device site and starts nothing here.
 // Needs Playwright with Chromium. SHOTS=<folder> saves screenshots.
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -11,13 +12,13 @@ import path from 'node:path';
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require('playwright');
 const sharp = require('sharp');
-const PORT = process.env.PORT ?? '3900', URL_ = `http://localhost:${PORT}`;
+const PORT = process.env.PORT ?? '3900', LIVE = process.env.LIVE, URL_ = LIVE ?? `http://localhost:${PORT}`;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-ui-')), F = (n) => path.join(tmp, n), shots = process.env.SHOTS;
 const only = process.argv.slice(2);
-const DEVICE = process.env.DEVICE === '1', CODE = 'orbit-test-code-1234', full = DEVICE ? () => {} : (...a) => test(...a), device = DEVICE ? (...a) => test(...a) : () => {};
+const DEVICE = process.env.DEVICE === '1', CODE = LIVE ? process.env.ORBIT_ACCESS_CODE : 'orbit-test-code-1234', full = DEVICE ? () => {} : (...a) => test(...a), device = DEVICE ? (...a) => test(...a) : () => {};
 const env = { ...process.env, PORT, APP_URL: URL_, ORBIT_DATA_DIR: F('data'), ORBIT_SETUP_CODE: 'let-me-in', NODE_ENV: 'production', UPLOAD_CHUNK_MB: '4' };
 const py = fs.existsSync('.venv/bin/python') ? '.venv/bin/python' : 'python3';
-const kids = DEVICE ? [spawn('node', ['scripts/device.mjs'], { env: { ...env, ORBIT_ACCESS_CODE: CODE, MAX_JOB_MB: '200' }, stdio: ['ignore', 'pipe', 'pipe'], detached: true })] : [spawn('npx', ['next', 'start', '-p', PORT], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true }), spawn('node', ['--import', 'tsx', 'src/worker/index.ts'], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })];
+const kids = LIVE ? [] : DEVICE ? [spawn('node', ['scripts/device.mjs'], { env: { ...env, ORBIT_ACCESS_CODE: CODE, MAX_JOB_MB: '200' }, stdio: ['ignore', 'pipe', 'pipe'], detached: true })] : [spawn('npx', ['next', 'start', '-p', PORT], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true }), spawn('node', ['--import', 'tsx', 'src/worker/index.ts'], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })];
 let log = '';
 for (const k of kids) for (const s of [k.stdout, k.stderr]) s.on('data', (d) => (log += d));
 const stop = () => kids.forEach((k) => { try { process.kill(-k.pid); } catch { /* gone */ } });
@@ -45,7 +46,7 @@ const pdfText = (f) => execFileSync(py, ['-c', 'import pymupdf,sys;d=pymupdf.ope
 
 // ---- runner ----
 let pass = 0; const bad = [];
-const browser = await chromium.launch();
+const browser = await chromium.launch(LIVE && process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY } } : {});
 const ok = (c, m) => { if (!c) throw new Error(m); };
 let page;
 async function test(name, fn) {
@@ -69,10 +70,10 @@ const scribble = async (pad) => { const b = await pad.boundingBox(); await page.
 for (let i = 0; i < 80; i++) { if (DEVICE ? await fetch(`${URL_}/convert`, { headers: { 'x-orbit-code': CODE } }).then((r) => r.ok).catch(() => false) : await fetch(`${URL_}/api/health`).then((r) => r.json()).then((j) => j.worker).catch(() => false)) break; await new Promise((r) => setTimeout(r, 250)); }
 const desk = await browser.newContext({ viewport: { width: 1360, height: 860 }, acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] });
 page = await desk.newPage(); watch(page, 'desktop');
-page.setDefaultTimeout(10_000);
+page.setDefaultTimeout(LIVE ? 40_000 : 10_000);
 
 const enter = async () => { await page.goto(URL_); await page.getByLabel('Access code').fill(CODE); await B('Open OrbitDrop').click(); await page.getByRole('heading', { name: /Drop files here|Add files/ }).waitFor(); };
-const jobsLeft = () => fs.readdirSync(path.join(F('data'), 'tmp'));
+const jobsLeft = () => LIVE ? [] : fs.readdirSync(path.join(F('data'), 'tmp'));
 await device('set up', async () => {
   await page.goto(URL_); await page.getByLabel('Access code').fill('wrong wrong wrong'); await B('Open OrbitDrop').click(); await page.getByText('access code is not right').waitFor(); await shot('unlock');
   await enter(); await wide();
@@ -250,14 +251,14 @@ await device('private job: original goes, password is not kept', async () => {
 });
 await device('backup moves everything to another device', async () => {
   await page.goto(`${URL_}/settings`); await page.getByText('No backup made yet.').waitFor(); const z = await saved(() => B('Download backup').click()); await page.getByText(/^Last backup/).waitFor(); execFileSync('unzip', ['-tq', z]); await shot('settings', { fullPage: true });
-  const c = await browser.newContext({ acceptDownloads: true }), main = page; page = await c.newPage(); watch(page, 'second'); page.setDefaultTimeout(10_000); await enter();
+  const c = await browser.newContext({ acceptDownloads: true }), main = page; page = await c.newPage(); watch(page, 'second'); page.setDefaultTimeout(LIVE ? 40_000 : 10_000); await enter();
   await page.goto(`${URL_}/settings`); await page.getByTestId('restore').setInputFiles(z); await page.getByText(/files restored/).waitFor(); ok((await page.getByLabel('Name', { exact: true }).inputValue()) === 'Alex Morgan', 'profile'); await page.goto(`${URL_}/files`); await B(/^More for /).first().waitFor(); ok((await B(/^More for /).count()) > 5, 'files'); await page.goto(`${URL_}/sign?tab=certificates`); await page.getByRole('listitem').getByText('Alex Morgan (self-signed)').waitFor();
   await page.goto(`${URL_}/settings`); await page.getByTestId('restore').setInputFiles(F('notes.md')); await page.getByText('not an OrbitDrop backup').waitFor(); await c.close(); page = main;
 });
 await device('opens and shows files without a connection', async () => {
-  await page.goto(URL_); await page.waitForFunction(async () => { const k = (await caches.keys()).find((x) => x.startsWith('orbit-app-')); return k && (await (await caches.open(k)).keys()).length > 40; }, null, { timeout: 30_000 });
+  await page.goto(`${URL_}/files`); fs.copyFileSync(F('agreement.pdf'), F('offline.pdf')); await upload('library', 'offline.pdf'); await B('More for offline.pdf').waitFor(); await page.goto(URL_); await page.waitForFunction(async () => { const k = (await caches.keys()).find((x) => x.startsWith('orbit-app-')); return k && navigator.serviceWorker.controller && (await (await caches.open(k)).keys()).length > 40; }, null, { timeout: 30_000 });
   await desk.setOffline(true);
-  await page.goto(`${URL_}/files`); await B(/^More for /).first().waitFor(); await page.getByRole('button', { name: /beach\.jpg|agreement/ }).first().click(); await page.getByRole('dialog').locator('img, canvas').first().waitFor(); await shot('offline');
+  await page.goto(`${URL_}/files`); await B(/^More for /).first().waitFor(); await page.getByRole('button', { name: /^offline\.pdf/ }).first().click(); await page.getByRole('dialog').locator('img, canvas').first().waitFor(); await shot('offline');
   await page.goto(`${URL_}/image?tool=image.convert`); await upload('image', 'beach.jpg'); await B('Convert', { exact: true }).or(B('Start', { exact: true })).click(); await page.getByText(/waiting for a connection/).waitFor(); await desk.setOffline(false); await page.getByRole('heading', { name: 'Finished' }).waitFor({ timeout: 30_000 });
 });
 await device('too large for one conversion is explained', async () => {
@@ -266,7 +267,7 @@ await device('too large for one conversion is explained', async () => {
 
 // ---- phone ----
 const phone = await browser.newContext({ ...devices['iPhone 15'], acceptDownloads: true, storageState: await desk.storageState() });
-page = await phone.newPage(); watch(page, 'phone'); page.setDefaultTimeout(10_000);
+page = await phone.newPage(); watch(page, 'phone'); page.setDefaultTimeout(LIVE ? 40_000 : 10_000);
 if (DEVICE) await enter();
 const touch = await phone.newCDPSession(page);
 const swipe = async (pts) => { await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: pts[0][0], y: pts[0][1] }] }); for (const [x, y] of pts.slice(1)) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] }); await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); };

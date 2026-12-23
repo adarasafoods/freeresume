@@ -89,7 +89,7 @@ class Parts {
       const n = Math.min(this.left, b.length), out = this.out!;
       if (!out.write(b.subarray(0, n))) {
         // A stream that is about to end never drains, and a paused socket never reports that it closed.
-        const go = () => this.ws.resume();
+        const go = () => { out.off('drain', go).off('close', go); this.ws.resume(); };
         this.ws.pause();
         out.once('drain', go).once('close', go);
       }
