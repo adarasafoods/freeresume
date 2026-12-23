@@ -1,0 +1,39 @@
+# docker compose up -d --build                    on this computer: http://localhost:3000
+# docker compose --profile https up -d --build    also serves https://$DOMAIN with an automatic certificate
+# docker compose --profile scan up -d --build     also runs ClamAV (set CLAMD_HOST=clamav in .env)
+x-app: &app
+  image: orbitdrop
+  env_file: .env
+  volumes: [data:/app/data]
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+services:
+  web:
+    <<: *app
+    build: .
+    ports: ["${ORBIT_BIND:-127.0.0.1}:3000:3000"]
+    healthcheck: { test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"], interval: 30s, start_period: 20s }
+  # Opens untrusted files, so it has no network at all. For S3 storage or a timestamp
+  # server it needs one: remove the network_mode line.
+  worker:
+    <<: *app
+    command: ["npm", "run", "worker"]
+    network_mode: none
+    tmpfs: ["/tmp:size=1g,mode=1777"]
+    pids_limit: 512
+    mem_limit: ${WORKER_MEMORY:-4g}
+    depends_on: [web]
+  https:
+    profiles: [https]
+    image: caddy:2-alpine
+    ports: ["80:80", "443:443"]
+    environment: ["DOMAIN=${DOMAIN:-localhost}"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
+    restart: unless-stopped
+  clamav:
+    profiles: [scan]
+    image: clamav/clamav:stable
+    volumes: ["clamav:/var/lib/clamav"]
+    restart: unless-stopped
+volumes: { data: {}, caddy: {}, clamav: {} }

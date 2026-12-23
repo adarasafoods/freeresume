@@ -1,0 +1,12 @@
+node_modules/
+.next/
+.venv/
+data/
+models/
+.env
+.env.local
+*.tsbuildinfo
+next-env.d.ts
+test-results/
+public/pdfjs/
+__pycache__/
