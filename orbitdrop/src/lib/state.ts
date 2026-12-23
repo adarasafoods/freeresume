@@ -1,8 +1,8 @@
 'use client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { create } from 'zustand';
-import { api, type BatchT, type FileT } from './api';
-import type { Settings } from '@/server/settings';
+import { api, DEVICE, type BatchT, type FileT } from './api';
+import type { Settings } from '@/shared/settings';
 
 type Toast = { id: number; text: string; kind: 'info' | 'good' | 'bad'; action?: { label: string; run: () => void } };
 export const useToasts = create<{ list: Toast[] }>(() => ({ list: [] }));
@@ -19,7 +19,7 @@ export const useTray = create<{ files: FileT[] }>(() => ({ files: [] }));
 export const hand = (files: FileT[]) => useTray.setState({ files });
 
 export type System = { worker: { online: boolean; engines: Record<string, boolean>; langs: string[]; isolated: boolean }; mail: boolean; scanner: boolean; storage: string; tsa: boolean; appUrl: string; maxFileMb: number };
-export const useSystem = () => useQuery<System>({ queryKey: ['system'], queryFn: () => api('/system'), refetchInterval: 30_000 }).data;
+export const useSystem = () => useQuery<System>({ queryKey: ['system'], queryFn: () => api('/system'), refetchInterval: DEVICE ? false : 30_000 }).data;
 export const useSettings = () => useQuery<Settings>({ queryKey: ['settings'], queryFn: () => api('/system/settings'), staleTime: 60_000 }).data;
 export function useSaveSettings() {
   const q = useQueryClient();

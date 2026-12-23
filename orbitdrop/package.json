@@ -33,6 +33,7 @@
     "react-dom": "^19.3.1",
     "sharp": "^0.35.6",
     "tsx": "^4.23.16",
+    "ws": "^8.23.4",
     "yazl": "^3.3.1",
     "zod": "^4.6.7",
     "zustand": "^5.1.1"
@@ -44,6 +45,7 @@
     "@types/nodemailer": "^8.0.2",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
     "@types/yazl": "^3.3.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2",
@@ -52,12 +54,16 @@
   "scripts": {
     "dev": "node scripts/copy-pdfjs.mjs && concurrently -k -n web,worker \"NEXT_TELEMETRY_DISABLED=1 next dev\" \"npm run worker\"",
     "build": "node scripts/copy-pdfjs.mjs && NEXT_TELEMETRY_DISABLED=1 next build",
+    "build:device": "ORBIT_DEVICE=1 npm run build",
     "start": "concurrently -k -n web,worker \"npm run web\" \"npm run worker\"",
+    "start:device": "node scripts/device.mjs",
+    "converter": "node --import tsx src/convert/server.ts",
     "web": "NEXT_TELEMETRY_DISABLED=1 next start -p ${PORT:-3000}",
     "worker": "node --env-file-if-exists=.env --import tsx src/worker/index.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:ui": "node tests/ui.mjs",
+    "test:ui:device": "DEVICE=1 node tests/ui.mjs",
     "fetch-model": "node scripts/fetch-model.mjs"
   },
   "engines": {

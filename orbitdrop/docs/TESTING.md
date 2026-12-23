@@ -4,6 +4,7 @@
 npm run typecheck
 npm test                       # engines, API, queue, storage, signing
 npm run build && npm run test:ui   # real browser, desktop and phone
+npm run build:device && npm run test:ui:device   # the same for the on-device version
 ```
 
 `npm test` makes real files with FFmpeg, LibreOffice, libheif and others, runs every tool through the real API and worker, then opens each result with a different program and checks its contents. `npm run test:ui` needs Playwright with Chromium. It drives the built app: upload, pause, reload and resume of a 300 MB file with a checksum, PDF edits checked in the saved file, finger-drawn signatures, two people signing in order from phones, protected links, passkeys, and page widths on a phone. `BIG_MB=2000` tests a larger upload, and `SHOTS=folder` saves screenshots.

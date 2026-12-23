@@ -31,3 +31,10 @@
 4. `TRUST_PROXY=1` only when a proxy is really in front.
 5. ClamAV if you open files from people you do not know.
 6. Regular updates: `npm audit`, and rebuild the image for system packages.
+
+## The on-device version
+
+- Files, signatures, certificates and settings are in the browser's own storage (IndexedDB). They are not encrypted by OrbitDrop: the device's lock and disk encryption protect them. Anyone who can use your unlocked browser can open them.
+- The pages are public but hold no data. The converter answers only to the access code (`ORBIT_ACCESS_CODE`, 12 characters or more), which is compared in constant time and kept in the browser after you type it once.
+- To convert, edit or sign, a file goes to the converter over an encrypted connection, is written to a private folder, and is deleted when the job ends, fails or is cut off. Nothing about the file is logged. The hosting company runs that machine, as with any website.
+- A backup is a plain ZIP and includes signatures and private keys of certificates.

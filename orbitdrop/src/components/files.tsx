@@ -3,7 +3,7 @@ import clsx from 'clsx';
 import { useQuery } from '@tanstack/react-query';
 import { Camera, Download, FileUp, FolderUp, Library, Pause, Play, RotateCw, Search, Share2, UploadCloud, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
-import { api, canShareFiles, download, shareSheet, sleep, type FileT, type OutT } from '@/lib/api';
+import { api, canShareFiles, DEVICE, download, look, shareSheet, sleep, source, type FileT, type OutT } from '@/lib/api';
 import { oops, useSettings } from '@/lib/state';
 import { addUploads, cancel, dismiss, pause, readDrop, resume, useUploads, type Up } from '@/lib/uploads';
 import { bytes } from '@/shared/formats';
@@ -20,11 +20,10 @@ export function Thumb({ file, className }: { file: Pick<FileT, 'id' | 'kind' | '
     const io = new IntersectionObserver(async ([e]) => {
       if (!e.isIntersecting) return;
       io.disconnect();
-      const u = `/api/files/${file.id}/preview/thumb`;
       for (let i = 0; i < 60 && !stop; i++) {
-        const r = await fetch(u).catch(() => null);
-        if (r?.status === 200) return set(u);
-        if (r?.status !== 202) return;
+        const r = await look(`/files/${file.id}/preview/thumb`);
+        if (r.status === 200) return set(r.src);
+        if (r.status !== 202) return;
         await sleep(400 + i * 60);
       }
     }, { rootMargin: '200px' });
@@ -46,20 +45,19 @@ export function PreviewDialog({ file, onClose }: { file: (OutT & { sha256?: stri
     let stop = false, blob = '';
     (async () => {
       const own = ['video', 'audio'].includes(file.kind);
-      const url = own ? `/api/files/${file.id}/content` : `/api/files/${file.id}/preview/view`;
-      if (own) return set({ url, type: file.kind });
+      if (own) return set({ url: await source(file.id), type: file.kind });
       for (let i = 0; i < 150 && !stop; i++) {
-        const r = await fetch(url).catch(() => null);
-        if (r?.status === 202) { await sleep(500); continue; }
-        if (!r?.ok) return set({ none: true });
-        const type = r.headers.get('content-type') ?? '';
-        if (type.startsWith('text/')) return set({ type: 'text', text: (await r.text()).slice(0, 200_000) });
+        const r = await look(`/files/${file.id}/preview/view`);
+        if (r.status === 202) { await sleep(500); continue; }
+        if (r.status !== 200) return set({ none: true });
+        const { type } = r;
+        if (type.startsWith('text/')) return set({ type: 'text', text: (await (await r.blob()).text()).slice(0, 200_000) });
         blob = URL.createObjectURL(await r.blob());
         if (!stop) set({ url: blob, type: type.includes('pdf') ? 'pdf' : 'image' });
         return;
       }
       if (!stop) set({ none: true });
-    })();
+    })().catch(() => set({ none: true }));
     return () => { stop = true; if (blob) URL.revokeObjectURL(blob); };
   }, [file]);
   if (!file) return null;
@@ -85,7 +83,8 @@ function PdfPages({ url }: { url: string }) {
     void (async () => {
       const { openPdf } = await import('./pdf/core');
       const d = await openPdf(url).catch(() => null);
-      if (!d || stop) return;
+      if (stop) return;
+      if (!d) return set(-1);
       set(d.numPages);
       const el = box.current!;
       el.replaceChildren();
@@ -99,7 +98,7 @@ function PdfPages({ url }: { url: string }) {
     })();
     return () => { stop = true; };
   }, [url]);
-  return <div className="w-full"><div ref={box} className="max-w-2xl mx-auto" />{n > 40 && <p className="text-soft text-center">Showing the first 40 of {n} pages.</p>}</div>;
+  return <div className="w-full"><div ref={box} className="max-w-2xl mx-auto" />{n < 0 && <Empty title="This PDF cannot be shown here" text="It may have a password or be damaged. PDF Studio can open a PDF with a password." />}{n > 40 && <p className="text-soft text-center">Showing the first 40 of {n} pages.</p>}</div>;
 }
 export function FileActions({ file, size }: { file: OutT; size?: 'sm' }) {
   const s = useSettings();
@@ -113,7 +112,7 @@ export function FileActions({ file, size }: { file: OutT; size?: 'sm' }) {
   );
 }
 
-const WORD = { waiting: 'Waiting', uploading: 'Uploading', paused: 'Paused', finishing: 'Checking and encrypting', failed: 'Failed', done: 'Uploaded', cancelled: 'Cancelled' };
+const WORD = { waiting: 'Waiting', uploading: 'Uploading', paused: 'Paused', finishing: DEVICE ? 'Saving on this device' : 'Checking and encrypting', failed: 'Failed', done: 'Uploaded', cancelled: 'Cancelled' };
 export function UploadRow({ u }: { u: Up }) {
   const left = u.speed > 0 ? Math.ceil((u.size - u.sent) / u.speed) : 0;
   return (

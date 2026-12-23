@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "web": { "root": "./", "framework": "nextjs" },
+    "converter": { "root": "./", "runtime": "container", "entrypoint": "Dockerfile#converter" }
+  },
+  "rewrites": [
+    { "source": "/convert", "destination": { "service": "converter" } },
+    { "source": "/(.*)", "destination": { "service": "web" } }
+  ]
+}

@@ -4,12 +4,17 @@ export type OutT = Pick<FileT, 'id' | 'name' | 'ext' | 'mime' | 'kind' | 'size' 
 export type JobT = { id: string; batchId: string; tool: string; inputs: string[]; name: string; size: number; status: string; progress: number; message: string | null; error: string | null; eta: number | null; created: number; started: number | null; finished: number | null; outputs: OutT[]; result: any };
 export type BatchT = { id: string; tool: string; label: string; options: Record<string, any>; privacy: boolean; created: number; jobs: JobT[] };
 
+/** True in the build that keeps everything in this browser and has no server but the converter. */
+export const DEVICE = process.env.NEXT_PUBLIC_DEVICE === '1';
+const local = () => import('./device');
+
 export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly code?: string) {
     super(message);
   }
 }
 export async function api<T = any>(path: string, method = 'GET', body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+  if (DEVICE) return (await local()).device<T>(path, method, body);
   let r: Response;
   try {
     r = await fetch(`/api${path}`, { method, headers: { 'x-orbit': '1', ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -23,6 +28,17 @@ export async function api<T = any>(path: string, method = 'GET', body?: unknown,
   }
   return j;
 }
+/** Fetches a file, or a preview of one. `src` is an address that <img>, <video> and PDF.js can open. 202 means "ask again soon". */
+export async function look(path: string): Promise<{ status: number; type: string; src: string; blob: () => Promise<Blob> }> {
+  if (DEVICE) {
+    const d = await local(), r = await d.raw(path);
+    return { status: r.status, type: r.blob?.type ?? '', src: r.blob ? await d.link(path) : '', blob: async () => r.blob! };
+  }
+  const r = await fetch(`/api${path}`).catch(() => null);
+  return { status: r?.status ?? 0, type: r?.headers.get('content-type') ?? '', src: `/api${path}`, blob: () => r!.blob() };
+}
+/** The address of a file's contents. */
+export const source = async (id: string) => (DEVICE ? (await local()).link(`/files/${id}/content`) : `/api/files/${id}/content`);
 export const over = (s: string) => s === 'completed' || s === 'failed' || s === 'cancelled';
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -37,16 +53,17 @@ export async function runTool(tool: string, fileIds: string[], options: object, 
   if (b.jobs[0].status !== 'completed') throw new Error(b.jobs[0].error ?? 'Cancelled.');
   return b.jobs[0];
 }
-function go(url: string) {
+function go(url: string, name = '') {
   const a = document.createElement('a');
   a.href = url;
-  a.download = '';
+  a.download = name;
   document.body.append(a);
   a.click();
   a.remove();
 }
 export async function download(id: string, name?: string, ask = false) {
-  const { url } = await api<{ url: string }>(`/files/${id}/link`);
+  const url = DEVICE ? await source(id) : (await api<{ url: string }>(`/files/${id}/link`)).url;
+  if (DEVICE) name ??= (await api<FileT>(`/files/${id}`)).name;
   const pick = (window as any).showSaveFilePicker;
   if (ask && pick) {
     try {
@@ -57,17 +74,23 @@ export async function download(id: string, name?: string, ask = false) {
       if ((e as Error).name === 'AbortError') return;
     }
   }
-  go(url);
+  go(url, DEVICE ? name : '');
+}
+/** Hands a file made in the page to the browser's download list. */
+export function saveBlob(b: Blob, name: string) {
+  const u = URL.createObjectURL(b);
+  go(u, name);
+  setTimeout(() => URL.revokeObjectURL(u), 600_000);
 }
 export async function downloadZip(ids: string[]) {
+  if (DEVICE) return saveBlob(await (await local()).zipFiles(ids), 'OrbitDrop files.zip');
   go((await api<{ url: string }>('/files/zip', 'POST', { ids })).url);
 }
 /** Opens the phone's share sheet with the real file. */
-export async function shareSheet(f: { id: string; name: string; mime: string }) {
-  const b = await (await fetch(`/api/files/${f.id}/content`)).blob();
-  const file = new File([b], f.name, { type: f.mime });
-  if (!navigator.canShare?.({ files: [file] })) throw new Error('This browser cannot share this type of file. Download it instead.');
-  await navigator.share({ files: [file] }).catch((e) => {
+export async function shareSheet(...list: { id: string; name: string; mime: string }[]) {
+  const files = await Promise.all(list.map(async (f) => new File([await (await look(`/files/${f.id}/content`)).blob()], f.name, { type: f.mime })));
+  if (!navigator.canShare?.({ files })) throw new Error(`This browser cannot share ${files.length > 1 ? 'these files' : 'this type of file'}. Download ${files.length > 1 ? 'them' : 'it'} instead.`);
+  await navigator.share({ files }).catch((e) => {
     if (e.name !== 'AbortError') throw e;
   });
 }

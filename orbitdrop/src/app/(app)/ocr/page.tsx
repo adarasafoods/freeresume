@@ -10,7 +10,7 @@ import { openPdf, PageCanvas } from '@/components/pdf/core';
 import { copy } from '@/components/share';
 import { Button, Empty, Head, Note } from '@/components/ui';
 import { useBatch } from '@/components/workspace';
-import { api, runTool, sleep, type FileT, type OutT } from '@/lib/api';
+import { api, look, runTool, sleep, source, type FileT, type OutT } from '@/lib/api';
 import { oops } from '@/lib/state';
 
 type Word = { t: string; c: number; x: number; y: number; w: number; h: number };
@@ -36,8 +36,8 @@ export default function Ocr() {
   useEffect(() => {
     if (!file) return;
     let stop = false;
-    if (file.ext === 'pdf') void openPdf(`/api/files/${file.id}/content`).then((d) => !stop && setPdf(d)).catch(oops);
-    else void (async () => { for (let k = 0; k < 60 && !stop; k++) { const r = await fetch(`/api/files/${file.id}/preview/view`); if (r.status === 200) return setImg(`/api/files/${file.id}/preview/view`); if (r.status !== 202) return; await sleep(500); } })();
+    if (file.ext === 'pdf') void source(file.id).then((u) => openPdf(u)).then((d) => !stop && setPdf(d)).catch(oops);
+    else void (async () => { for (let k = 0; k < 60 && !stop; k++) { const r = await look(`/files/${file.id}/preview/view`); if (r.status === 200) return setImg(r.src); if (r.status !== 202) return; await sleep(500); } })();
     return () => { stop = true; };
   }, [file]);
   useEffect(() => { if (pdf && pg) void pdf.getPage(pg.page + 1).then((x) => { const v = x.getViewport({ scale: 1 }); setSize({ w: v.width, h: v.height }); }).catch(() => {}); }, [pdf, pg]);

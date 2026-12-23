@@ -2,12 +2,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { useEffect, useState } from 'react';
-import { ApiError } from '@/lib/api';
+import { ApiError, DEVICE } from '@/lib/api';
 import { useToasts } from '@/lib/state';
 
 export function Providers({ children }: { children: React.ReactNode }) {
-  const [q] = useState(() => new QueryClient({ defaultOptions: { queries: { staleTime: 5000, retry: (n, e) => n < 2 && !((e as ApiError).status >= 400) } } }));
-  useEffect(() => { if (process.env.NODE_ENV === 'production') void navigator.serviceWorker?.register('/sw.js').catch(() => {}); }, []);
+  const [q] = useState(() => new QueryClient({ defaultOptions: { mutations: { networkMode: 'always' }, queries: { networkMode: DEVICE ? 'always' : 'online', staleTime: 5000, retry: (n, e) => n < 2 && !((e as ApiError).status >= 400) } } }));
+  useEffect(() => { if (process.env.NODE_ENV === 'production') void navigator.serviceWorker?.register(DEVICE ? `/sw.js?keep=${process.env.NEXT_PUBLIC_BUILD}` : '/sw.js').catch(() => {}); }, []);
   return <QueryClientProvider client={q}>{children}<Toasts /></QueryClientProvider>;
 }
 function Toasts() {

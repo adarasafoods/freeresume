@@ -2,8 +2,6 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../../server/config';
-import { get, all } from '../../server/db';
-import { open } from '../../server/crypto';
 import { parsePages } from '../../shared/tools';
 import { IMAGE } from '../../shared/formats';
 import type { Ctx, EngineFn, Input } from '../context';
@@ -134,10 +132,10 @@ const edit: EngineFn = async (c) => {
 };
 
 export async function certSign(c: Ctx, input: string, certId: string, o: { reason?: string; location?: string; visible?: boolean }) {
-  const cert = get('SELECT * FROM certificates WHERE id=?', certId);
+  const cert = c.host.cert(certId);
   if (!cert) throw new Fail('Choose a certificate first. You can add one in Sign Documents.');
   const out = c.tmp('pdf');
-  await c.py('sign.py', 'sign', { ...o, dir: c.dir, input, out, p12: open(cert.p12).toString('base64'), pass: open(cert.pass).toString(), tsa: config.tsaUrl }, { net: !!config.tsaUrl });
+  await c.py('sign.py', 'sign', { ...o, dir: c.dir, input, out, p12: cert.p12, pass: cert.pass, tsa: config.tsaUrl }, { net: !!config.tsaUrl });
   return { out, cert };
 }
 const certsign: EngineFn = async (c) => {
@@ -150,35 +148,8 @@ const validate: EngineFn = async (c) => {
   return { result: { type: 'signatures', ...(await c.py('sign.py', 'validate', { input: c.in.path, roots: path.join(config.dataDir, 'trusted-roots') })) } };
 };
 
-const STATEMENT = 'This record describes ordinary electronic signatures: marks placed by people who opened a private link. It is not a qualified or certificate-backed signature, and it does not prove who held the link.';
-const when = (t: number) => new Date(t).toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
-
-/** The last step of a signing request: fields, signing record, then an optional certificate seal over everything. */
-const finalise: EngineFn = async (c) => {
-  const env = get('SELECT * FROM envelopes WHERE id=?', c.opts.envelope);
-  if (!env) throw new Fail('That signing request no longer exists.');
-  c.status('processing');
-  const fields = all('SELECT * FROM fields WHERE envelope_id=?', env.id).map((f) => ({ ...f, value: f.value ? open(f.value).toString() : null }));
-  const people = all('SELECT * FROM recipients WHERE envelope_id=? ORDER BY ord', env.id);
-  const events = all('SELECT * FROM envelope_events WHERE envelope_id=? ORDER BY id', env.id);
-  const cert = env.cert_id && get('SELECT * FROM certificates WHERE id=?', env.cert_id);
-  const out = c.tmp('pdf');
-  await c.py('pdf.py', 'finalise', {
-    inputs: [c.in.path], out, fields, title: env.title,
-    audit: {
-      title: env.title,
-      statement: STATEMENT + (cert ? ' The finished file is additionally sealed with a certificate signature, so later changes can be detected.' : ''),
-      facts: [['Request ID', env.id], ['Original document SHA-256', env.sha256], ['Record check value', events.at(-1)?.hash ?? ''], ...(cert ? [['Sealed with', `${cert.subject}${cert.self_signed ? ' (self-signed)' : ''}`]] : [])],
-      people: people.map((p) => [`${p.name}${p.email ? ` <${p.email}>` : ''}`, `Opened ${p.viewed ? when(p.viewed) : 'never'}. Signed ${p.signed ? when(p.signed) : 'no'}.`]),
-      events: events.map((e) => `${when(e.at)}  ${e.actor}: ${e.event}${e.detail ? ` (${e.detail})` : ''}${e.ip ? ` from ${e.ip}` : ''}`),
-    },
-  });
-  const final = cert ? (await certSign(c, out, cert.id, { reason: 'Seal of completed signing request', visible: false })).out : out;
-  return { files: [{ path: final, name: `${env.title}-signed.pdf` }] };
-};
-
 export const pdfEngines: Record<string, EngineFn> = {
   'pdf.merge': merge, 'pdf.split': split, 'pdf.compress': compress, 'pdf.protect': protect, 'pdf.unlock': unlock, 'pdf.stamp': stamp, 'pdf.resize': resize, 'pdf.edit': edit,
   'pdf.inspect': async (c) => ({ result: await c.py('pdf.py', 'inspect', { inputs: [c.in.path], page: c.opts.page, password: c.opts.password }) }),
-  'pdf.certsign': certsign, 'pdf.validate': validate, 'sign.finalise': finalise,
+  'pdf.certsign': certsign, 'pdf.validate': validate,
 };

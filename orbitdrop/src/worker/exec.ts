@@ -21,13 +21,15 @@ const canLimit = has('prlimit');
 const chromium = config.chromium || ['chromium', 'chromium-browser', 'google-chrome', 'google-chrome-stable', '/opt/pw-browsers/chromium'].find((c) => (c.startsWith('/') ? fs.existsSync(c) : has(c))) || '';
 export const bin = { chromium, heif: has('heif-dec') ? 'heif-dec' : 'heif-convert', soffice: has('soffice') ? 'soffice' : 'libreoffice', magick: has('magick') ? 'magick' : 'convert', seven: has('7z') ? '7z' : '7zz' };
 
+/** Either each engine gets its own empty network, or this whole container has none. */
+export const isolated = () => canUnshare || Object.keys(os.networkInterfaces()).every((n) => n === 'lo');
+
 export type Capabilities = { engines: Record<Engine, boolean>; langs: string[]; isolated: boolean };
 export function probe(): Capabilities {
   const py = (m: string) => ok(config.python, ['-W', 'ignore', '-c', `import ${m}`]);
   const langs = out('tesseract', ['--list-langs']).split('\n').slice(1).map((s) => s.trim()).filter((s) => /^[a-z_A-Z]{3,}$/.test(s) && s !== 'osd');
   return {
-    // Either each engine gets its own empty network, or this whole container has none.
-    isolated: canUnshare || Object.keys(os.networkInterfaces()).every((n) => n === 'lo'),
+    isolated: isolated(),
     langs,
     engines: {
       ffmpeg: has('ffmpeg') && has('ffprobe'), libreoffice: has(bin.soffice), heif: has(bin.heif) && has('heif-enc'), imagemagick: has(bin.magick), python: py('pymupdf, PIL'),
@@ -43,6 +45,13 @@ process.on('exit', () => live.forEach((k) => k()));
 /** A failure whose text is meant for the user. */
 export class Fail extends Error {}
 export class Cancelled extends Error {}
+/** What the user reads when a job fails. Anything unexpected goes to the log instead. */
+export function explain(e: unknown, where: string) {
+  const m = (e as Error).message;
+  if (e instanceof Fail) return m;
+  console.error(where, m);
+  return /ENOSPC/.test(m) ? 'The server ran out of disk space.' : 'This file could not be processed. It may be damaged or use a feature the converter does not support.';
+}
 
 export type RunOpts = { cwd: string; signal: AbortSignal; input?: string; timeout?: number; onLine?: (line: string) => void; codes?: number[]; net?: boolean; maxOut?: number };
 

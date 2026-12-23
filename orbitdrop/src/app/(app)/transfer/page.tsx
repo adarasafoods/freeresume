@@ -3,10 +3,11 @@ import clsx from 'clsx';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MoreHorizontal, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { Send } from '@/components/device/send';
 import { DropZone, Thumb } from '@/components/files';
 import { LinkButtons, Qr } from '@/components/share';
 import { Button, Dialog, Empty, Head, Label, Menu, Note } from '@/components/ui';
-import { api, date, until, type FileT } from '@/lib/api';
+import { api, date, DEVICE, until, type FileT } from '@/lib/api';
 import { oops, toast, useSystem, useTray } from '@/lib/state';
 import { bytes } from '@/shared/formats';
 
@@ -15,6 +16,9 @@ const EXP: [number, string][] = [[1, '1 hour'], [24, '1 day'], [72, '3 days'], [
 const blank = { title: '', message: '', visibility: 'public', password: '', expiresHours: 168, maxDownloads: '' };
 
 export default function Page() {
+  return DEVICE ? <Send /> : <Links />;
+}
+function Links() {
   const qc = useQueryClient(), sys = useSystem();
   const [files, setFiles] = useState<FileT[]>([]), [o, setO] = useState(blank), [busy, setBusy] = useState(false), [made, setMade] = useState<Share | null>(null), [edit, setEdit] = useState<Share | null>(null);
   const { data } = useQuery<Share[]>({ queryKey: ['shares'], queryFn: () => api('/shares'), refetchInterval: 15_000 });

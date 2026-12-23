@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import type { Readable } from 'node:stream';
 import { config } from '../server/config';
 import type { Options } from '../shared/tools';
 import { exec, Fail, type RunOpts } from './exec';
@@ -7,6 +8,11 @@ import { exec, Fail, type RunOpts } from './exec';
 export type Input = { id: string; path: string; name: string; stem: string; ext: string; size: number; mime: string };
 export type Output = { path: string; name: string };
 export type Result = { files?: Output[]; result?: unknown; message?: string };
+/** What an engine needs from whoever runs it: the self-hosted worker keeps these in its database, the converter gets them with the job. */
+export type Host = {
+  cert: (id: string) => { p12: string; pass: string; subject: string; self_signed: number } | undefined;
+  preview: (fileId: string, kind: 'thumb' | 'view', mime: string, data: Readable) => Promise<void>;
+};
 export type Status = 'analysing' | 'processing' | 'converting' | 'finalising';
 
 export class Ctx {
@@ -19,6 +25,7 @@ export class Ctx {
     readonly files: Record<string, Input>,
     readonly signal: AbortSignal,
     private report: (s: Status | null, p: number | null, m?: string) => void,
+    readonly host: Host,
   ) {}
   get in() {
     return this.inputs[0];

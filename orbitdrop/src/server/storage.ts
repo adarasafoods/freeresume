@@ -6,7 +6,10 @@ import { pipeline } from 'node:stream/promises';
 import { config } from './config';
 import { all, get, run, type FileRow } from './db';
 import { cipherRange, Decryptor, Encryptor, id, open, seal } from './crypto';
-import { detect } from './detect';
+import { detect } from '../shared/detect';
+import { cleanName } from '../shared/names';
+
+export { cleanName };
 
 export interface Driver {
   put(key: string, body: Readable): Promise<void>;
@@ -112,14 +115,6 @@ export async function blobBuffer(b: Blob) {
   for await (const c of await readBlob(b)) parts.push(c as Buffer);
   return Buffer.concat(parts);
 }
-
-export const cleanName = (n: string) => {
-  const s = n.normalize('NFC').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '').replace(/[/\\]/g, '_').trim();
-  const t = s.replace(/^\.+$/, '') || 'file';
-  if (t.length <= 200) return t;
-  const e = path.extname(t).slice(0, 12);
-  return t.slice(0, 200 - e.length) + e;
-};
 
 export async function createFile(
   source: Readable,

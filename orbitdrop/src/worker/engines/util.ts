@@ -6,7 +6,6 @@ import bwipjs from 'bwip-js/node';
 import { diffLines } from 'diff';
 import sharp from 'sharp';
 import { DOC_TARGETS } from '../../shared/formats';
-import { putDerivative } from '../../server/storage';
 import type { Ctx, EngineFn, Input } from '../context';
 import { Fail } from '../exec';
 import { decode, rasterise } from './image';
@@ -133,7 +132,7 @@ const preview: EngineFn = async (c) => {
   } else if (kind === 'pdf' || kind === 'document' || kind === 'text') {
     const pdf = kind === 'text' && f.ext !== 'txt' ? await toPdf(c, { ...f, ext: 'txt' }) : await toPdf(c, f);
     if (!thumb) {
-      await putDerivative(f.id, 'view', 'application/pdf', fs.createReadStream(pdf));
+      await c.host.preview(f.id, 'view', 'application/pdf', fs.createReadStream(pdf));
       return {};
     }
     img = (await rasterise(c, { ...f, path: pdf, ext: 'pdf' }, { dpi: 60, pages: '1' })).pages[0].path;
@@ -141,7 +140,7 @@ const preview: EngineFn = async (c) => {
   if (!img) throw new Fail('No preview for this file type.');
   const s = sharp(img, { limitInputPixels: 400_000_000 });
   const b = await (thumb ? s.resize(480, 480, { fit: 'inside', withoutEnlargement: true }) : s.resize(2400, 2400, { fit: 'inside', withoutEnlargement: true })).webp({ quality: thumb ? 74 : 88 }).toBuffer();
-  await putDerivative(f.id, c.opts.kind, 'image/webp', Readable.from([b]));
+  await c.host.preview(f.id, c.opts.kind, 'image/webp', Readable.from([b]));
   return {};
 };
 

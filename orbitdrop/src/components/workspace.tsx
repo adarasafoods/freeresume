@@ -110,7 +110,7 @@ export function ToolWorkspace({ title, text, tools, extra }: { title: string; te
         </div>
       )}
       {sys && !sys.worker.online && <div className="mb-4"><Note tone="bad">The processing worker is not running, so nothing can be converted right now. Start it with “npm run worker”. Jobs you add will wait.</Note></div>}
-      {missing.length > 0 && <div className="mb-4"><Note>{tool.name} is awaiting configuration. Missing on the server: {missing.map((m) => ENGINE[m]).join(', ')}. See the installation guide.</Note></div>}
+      {missing.length > 0 && <div className="mb-4"><Note>{tool.name} is awaiting configuration. Missing in the converter: {missing.map((m) => ENGINE[m]).join(', ')}. See the installation guide.</Note></div>}
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px] items-start pb-24 lg:pb-0">
         <div className="grid gap-4 min-w-0">
           <p className="text-soft -mb-1">{tool.desc}</p>

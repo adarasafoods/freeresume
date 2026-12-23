@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { Check, ChevronDown, Crop } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import clsx from 'clsx';
-import { api, runTool, sleep, type FileT } from '@/lib/api';
+import { api, look, runTool, sleep, type FileT } from '@/lib/api';
 import { useSystem } from '@/lib/state';
 import { isShown, type Field, type Options, type Tool } from '@/shared/tools';
 import { Picker, DropZone } from './files';
@@ -102,8 +102,8 @@ function CropField({ f, v, set, files }: { f: Field; v?: Box; set: (v?: Box) => 
       try {
         if (first.kind === 'video') {
           for (let i = 0; i < 80; i++) {
-            const r = await fetch(`/api/files/${first.id}/preview/thumb`);
-            if (r.status === 200) return stop || setSrc(`/api/files/${first.id}/preview/thumb`);
+            const r = await look(`/files/${first.id}/preview/thumb`);
+            if (r.status === 200) return stop || setSrc(r.src);
             if (r.status !== 202) throw new Error('No preview is available for this video.');
             await sleep(400);
           }

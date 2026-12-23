@@ -10,7 +10,7 @@ import { enqueue } from '../jobs';
 import { scan } from '../scan';
 import { settings } from '../settings';
 import { cleanName, createFile, destroyFile, driver, getFile, publicFile, putBlob, readBlob, storageUsed, type Blob } from '../storage';
-import { detect } from '../detect';
+import { detect } from '../../shared/detect';
 import { serve, zip } from './serve';
 import { folderPath, Http, isId, session, signUrl } from './util';
 

@@ -1,6 +1,6 @@
 'use client';
 import { create } from 'zustand';
-import { api, ApiError, sleep, type FileT } from './api';
+import { api, ApiError, DEVICE, sleep, type FileT } from './api';
 
 export type Up = { key: string; name: string; size: number; sent: number; status: 'waiting' | 'uploading' | 'paused' | 'finishing' | 'done' | 'failed' | 'cancelled'; error?: string; speed: number; file?: FileT; group: string };
 type Opt = { group: string; folderId?: string | null; temporary?: boolean; onDone?: (f: FileT, at: number) => void };
@@ -31,7 +31,23 @@ function put(url: string, body: Blob, signal: AbortSignal, onSent: (n: number) =
   });
 }
 
+/** With storage on the device there is nothing to send: the browser copies the file into its own store. */
+async function keep(key: string) {
+  const it = items.get(key)!;
+  set(key, { status: 'finishing', error: undefined });
+  try {
+    const f = await (await import('./device')).addFile(it.src, { name: it.src.name || 'Pasted file', rel: it.rel, folderId: it.o.folderId, temporary: !!it.o.temporary });
+    set(key, { status: 'done', sent: it.src.size, file: f });
+    it.o.onDone?.(f, it.at);
+    items.delete(key);
+  } catch (e) {
+    set(key, { status: 'failed', error: (e as Error).message });
+  } finally {
+    pump();
+  }
+}
 async function run(key: string) {
+  if (DEVICE) return keep(key);
   const it = items.get(key)!;
   const ctl = (it.ctl = new AbortController());
   const m = memo(it.src, it.rel);

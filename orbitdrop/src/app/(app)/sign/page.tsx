@@ -12,25 +12,25 @@ import { copy } from '@/components/share';
 import { SavedSignatures } from '@/components/signature';
 import { RequestBuilder } from '@/components/sign-request';
 import { Button, Confirm, Dialog, Empty, Head, Label, Note, Toggle } from '@/components/ui';
-import { api, date, runTool, until, type FileT, type JobT, type OutT } from '@/lib/api';
+import { api, date, DEVICE, runTool, until, type FileT, type JobT, type OutT } from '@/lib/api';
 import { oops, toast, useSystem } from '@/lib/state';
 import { IMAGE, OFFICE } from '@/shared/formats';
 
 type Person = { id: string; name: string; email: string; status: string; signed: number | null; viewed: number | null; reason: string | null; emailed: boolean; canSign: boolean; url: string };
 type Env = { id: string; title: string; message: string; status: string; ordered: boolean; created: number; completed: number | null; expires: number | null; fileId: string; finalFileId: string | null; sealed: boolean; recipients: Person[]; sha256?: string; chainIntact?: boolean; events?: { at: number; actor: string; event: string; detail: string; ip: string }[] };
-const TABS = [['self', 'Sign a document'], ['request', 'Request signatures'], ['tracking', 'Tracking'], ['certificates', 'Certificates'], ['saved', 'Saved signatures']] as const;
+const TABS = [['self', 'Sign a document'], ['request', 'Request signatures'], ['tracking', 'Tracking'], ['certificates', 'Certificates'], ['saved', 'Saved signatures']].filter(([k]) => !DEVICE || !['request', 'tracking'].includes(k));
 const WORD: Record<string, string> = { sent: 'Waiting for signatures', finishing: 'Finishing', completed: 'Completed', declined: 'Declined', cancelled: 'Cancelled', expired: 'Expired' };
 const PERSON: Record<string, string> = { signed: 'Signed', declined: 'Declined', viewed: 'Opened', waiting: 'Not opened yet', queued: 'Waiting for their turn' };
 
 export default function Page() {
   const router = useRouter(), p = useSearchParams(), qc = useQueryClient();
-  const reqId = p.get('request'), seal = p.get('seal');
+  const reqId = DEVICE ? null : p.get('request'), seal = p.get('seal');
   const tab = reqId ? 'tracking' : seal ? 'certificates' : (p.get('tab') ?? 'self');
   const [open, busy] = useOpenPdf((id) => router.push(`/pdf/edit?file=${id}&mode=sign`));
   const [ask, setAsk] = useState<FileT | null>(null);
   const [openReq, busyReq] = useOpenPdf((id) => void api<FileT>(`/files/${id}`).then(setAsk).catch(oops));
   const { data: me } = useQuery<{ name: string; email: string; company: string }>({ queryKey: ['me'], queryFn: () => api('/account') });
-  const { data: env } = useQuery<{ mail: boolean; items: Env[] }>({ queryKey: ['envelopes'], queryFn: () => api('/envelopes'), refetchInterval: 10_000 });
+  const { data: env } = useQuery<{ mail: boolean; items: Env[] }>({ queryKey: ['envelopes'], queryFn: () => api('/envelopes'), refetchInterval: 10_000, enabled: !DEVICE });
   return (
     <>
       <Head title="Sign Documents" />

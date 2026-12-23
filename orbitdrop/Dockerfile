@@ -11,6 +11,26 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt ./
 RUN python3 -m venv .venv && .venv/bin/pip install --no-cache-dir -r requirements.txt
 
+# The converter for the on-device version: engines only, with no database, no pages and no stored files.
+FROM base AS converter
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
+ && rm -rf node_modules/next node_modules/@next node_modules/better-sqlite3 node_modules/@aws-sdk node_modules/lucide-react node_modules/pdfjs-dist
+COPY tsconfig.json ./
+COPY scripts/fetch-model.mjs scripts/
+RUN node scripts/fetch-model.mjs
+COPY engine engine
+COPY src/shared src/shared
+COPY src/worker src/worker
+COPY src/convert src/convert
+COPY src/server/config.ts src/server/
+# The probe fails the build if an engine is missing.
+RUN mkdir -p /var/orbit && ORBIT_DATA_DIR=/var/orbit node --import tsx src/convert/caps.ts && rm -rf /var/orbit/*
+ENV NODE_ENV=production ORBIT_DATA_DIR=/var/orbit
+EXPOSE 80
+ENTRYPOINT ["tini", "--"]
+CMD ["node", "--import", "tsx", "src/convert/server.ts"]
+
 FROM base AS app
 COPY package.json package-lock.json ./
 # SQLite's Node module is compiled here; the compiler does not stay in the image.

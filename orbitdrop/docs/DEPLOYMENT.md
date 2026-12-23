@@ -1,8 +1,8 @@
 # Deployment
 
-OrbitDrop needs a machine that stays on: a computer, a NAS with Docker, or a small server. Plan for 4 GB of memory, 2 processor cores and room for your files.
+This page is about the self-hosted version. For the one that keeps files on each device, see [Vercel](VERCEL.md).
 
-It **cannot** run on GitHub Pages, Vercel or similar hosts. Those have no lasting disk and no way to run the converters.
+Self-hosted OrbitDrop needs a machine that stays on: a computer, a NAS with Docker, or a small server. Plan for 4 GB of memory, 2 processor cores and room for your files.
 
 ## Reaching it from your phone
 

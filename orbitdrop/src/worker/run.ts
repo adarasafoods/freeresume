@@ -3,23 +3,25 @@ import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { config } from '../server/config';
 import { get, notify, run, tx, type FileRow } from '../server/db';
-import { seal } from '../server/crypto';
+import { open, seal } from '../server/crypto';
 import { jobOptions, type JobRow } from '../server/jobs';
-import { createFile, destroyFile, getFile, readBlob } from '../server/storage';
+import { createFile, destroyFile, getFile, putDerivative, readBlob } from '../server/storage';
 import { settings } from '../server/settings';
 import { completeEnvelope } from '../server/envelopes';
 import { TOOL } from '../shared/tools';
-import { Ctx, type EngineFn, type Input, type Status } from './context';
-import { Cancelled, Fail } from './exec';
-import { archiveEngines } from './engines/archive';
-import { documentEngines } from './engines/document';
-import { imageEngines } from './engines/image';
-import { mediaEngines } from './engines/media';
-import { ocrEngines } from './engines/ocr';
-import { pdfEngines } from './engines/pdf';
-import { utilEngines } from './engines/util';
+import { Ctx, type EngineFn, type Host, type Input, type Status } from './context';
+import { Cancelled, explain, Fail } from './exec';
+import { portable } from './engines';
+import { finalise } from './engines/finalise';
 
-export const engines: Record<string, EngineFn> = { ...imageEngines, ...mediaEngines, ...documentEngines, ...pdfEngines, ...archiveEngines, ...ocrEngines, ...utilEngines };
+export const engines: Record<string, EngineFn> = { ...portable, 'sign.finalise': finalise };
+const host: Host = {
+  cert: (id) => {
+    const r = get('SELECT * FROM certificates WHERE id=?', id);
+    return r && { p12: open(r.p12).toString('base64'), pass: open(r.pass).toString(), subject: r.subject, self_signed: r.self_signed };
+  },
+  preview: putDerivative,
+};
 export const LEASE = 30_000;
 
 async function fetchInput(f: FileRow, dir: string, i: number): Promise<Input> {
@@ -66,7 +68,7 @@ export async function runJob(j: JobRow) {
       if (!row) throw new Fail(`${f.label}: that file no longer exists.`);
       extra[f.key] = await fetchInput(row, dir, 1000 + Object.keys(extra).length);
     }
-    const c = new Ctx(dir, inputs, opts, extra, stop.signal, report);
+    const c = new Ctx(dir, inputs, opts, extra, stop.signal, report, host);
     const r = await engines[j.tool](c);
     if (cancelled) throw new Cancelled();
     report('finalising', null);
@@ -84,9 +86,7 @@ export async function runJob(j: JobRow) {
     for (const f of made) await destroyFile(f);
     if (e instanceof Cancelled || cancelled) set(`UPDATE jobs SET status='cancelled', message=NULL, finished=?, lease=NULL WHERE id=?`, Date.now(), j.id);
     else {
-      const known = e instanceof Fail;
-      if (!known) console.error(`[job ${j.id} ${j.tool}]`, (e as Error).message);
-      const text = known ? (e as Error).message : /ENOSPC/.test((e as Error).message) ? 'The server ran out of disk space.' : 'This file could not be processed. It may be damaged or use a feature the converter does not support.';
+      const text = explain(e, `[job ${j.id} ${j.tool}]`);
       set(`UPDATE jobs SET status='failed', error=?, finished=?, lease=NULL WHERE id=?`, text, Date.now(), j.id);
     }
   } finally {
@@ -97,8 +97,8 @@ export async function runJob(j: JobRow) {
 }
 
 async function batchDone(j: JobRow, b: { privacy: number; internal: number; label: string }) {
-  const open = get<{ n: number }>(`SELECT COUNT(*) n FROM jobs WHERE batch_id=? AND status NOT IN ('completed','failed','cancelled')`, j.batch_id)!.n;
-  if (open || b.internal) return;
+  const left = get<{ n: number }>(`SELECT COUNT(*) n FROM jobs WHERE batch_id=? AND status NOT IN ('completed','failed','cancelled')`, j.batch_id)!.n;
+  if (left || b.internal) return;
   const s = get<{ ok: number; bad: number }>(`SELECT SUM(status='completed') ok, SUM(status='failed') bad FROM jobs WHERE batch_id=?`, j.batch_id)!;
   if (s.ok || s.bad) notify(s.bad ? 'error' : 'done', `${b.label}: ${s.ok ? `${s.ok} done` : ''}${s.ok && s.bad ? ', ' : ''}${s.bad ? `${s.bad} failed` : ''}`, j.input_name, '/activity');
   if (b.privacy && !s.bad) {

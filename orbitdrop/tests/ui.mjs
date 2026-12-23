@@ -1,4 +1,5 @@
 // Drives the built app in a real browser: npm run build, then npm run test:ui
+// DEVICE=1 drives the on-device build instead: npm run build:device, then npm run test:ui:device
 // Needs Playwright with Chromium. SHOTS=<folder> saves screenshots.
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -13,9 +14,10 @@ const sharp = require('sharp');
 const PORT = process.env.PORT ?? '3900', URL_ = `http://localhost:${PORT}`;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-ui-')), F = (n) => path.join(tmp, n), shots = process.env.SHOTS;
 const only = process.argv.slice(2);
+const DEVICE = process.env.DEVICE === '1', CODE = 'orbit-test-code-1234', full = DEVICE ? () => {} : (...a) => test(...a), device = DEVICE ? (...a) => test(...a) : () => {};
 const env = { ...process.env, PORT, APP_URL: URL_, ORBIT_DATA_DIR: F('data'), ORBIT_SETUP_CODE: 'let-me-in', NODE_ENV: 'production', UPLOAD_CHUNK_MB: '4' };
 const py = fs.existsSync('.venv/bin/python') ? '.venv/bin/python' : 'python3';
-const kids = [spawn('npx', ['next', 'start', '-p', PORT], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true }), spawn('node', ['--import', 'tsx', 'src/worker/index.ts'], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })];
+const kids = DEVICE ? [spawn('node', ['scripts/device.mjs'], { env: { ...env, ORBIT_ACCESS_CODE: CODE, MAX_JOB_MB: '200' }, stdio: ['ignore', 'pipe', 'pipe'], detached: true })] : [spawn('npx', ['next', 'start', '-p', PORT], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true }), spawn('node', ['--import', 'tsx', 'src/worker/index.ts'], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })];
 let log = '';
 for (const k of kids) for (const s of [k.stdout, k.stderr]) s.on('data', (d) => (log += d));
 const stop = () => kids.forEach((k) => { try { process.kill(-k.pid); } catch { /* gone */ } });
@@ -50,11 +52,11 @@ async function test(name, fn) {
   if (only.length && name !== 'set up' && !only.some((o) => name.includes(o))) return;
   const t = Date.now();
   try { await fn(); pass++; console.log(`  ok    ${name} (${Date.now() - t} ms)`); }
-  catch (e) { bad.push(name); console.log(`  FAIL  ${name}\n        ${String(e.message).split('\n').slice(0, 6).join('\n        ')}`); if (shots) await page?.screenshot({ path: path.join(shots, `FAIL-${bad.length}.png`) }).catch(() => {}); if (name === 'set up') process.exit(1); }
+  catch (e) { bad.push(name); console.log(`  FAIL  ${name}\n        ${String(e.message).split('\n').slice(0, 6).join('\n        ')}`); if (shots) await page?.screenshot({ path: path.join(shots, `${DEVICE ? 'dev-' : ''}FAIL-${bad.length}.png`) }).catch(() => {}); if (name === 'set up') process.exit(1); }
 }
-const shot = async (n, o = {}) => { if (shots) { await page.waitForTimeout(350); await page.screenshot({ path: path.join(shots, `${n}.png`), ...o }); } };
+const shot = async (n, o = {}) => { if (shots) { await page.waitForTimeout(350); await page.screenshot({ path: path.join(shots, `${DEVICE ? 'dev-' : ''}${n}.png`), ...o }); } };
 const errors = [];
-const watch = (p, who) => { p.on('pageerror', (e) => errors.push(`${who} ${p.url()}: ${e.message}`)); p.on('console', (m) => { if (m.type() === 'error' && !/status of (4\d\d)/.test(m.text())) errors.push(`${who} ${p.url()}: ${m.text()}`); }); };
+const watch = (p, who) => { p.on('pageerror', (e) => errors.push(`${who} ${p.url()}: ${e.message}`)); p.on('console', (m) => { if (m.type() === 'error' && !/status of (4\d\d)|INTERNET_DISCONNECTED/.test(m.text())) errors.push(`${who} ${p.url()}: ${m.text()}`); }); };
 const saved = async (click) => { const [d] = await Promise.all([page.waitForEvent('download'), click()]); const f = F(`dl-${crypto.randomUUID().slice(0, 6)}-${d.suggestedFilename()}`); await d.saveAs(f); return f; };
 const B = (n, o = {}) => page.getByRole('button', { name: n, ...o });
 const upload = async (group, ...f) => { await page.getByTestId(`pick-${group}`).setInputFiles(f.map(F)); };
@@ -64,12 +66,19 @@ const onPage = async (n, x, y) => { const b = await page.locator(`[data-page="${
 const whole = async () => { await page.locator('[data-page="0"] canvas').waitFor(); await B('Zoom level').click(); await page.getByRole('menuitem', { name: 'Fit page' }).click(); await page.waitForTimeout(500); };
 const scribble = async (pad) => { const b = await pad.boundingBox(); await page.mouse.move(b.x + 40, b.y + 90); await page.mouse.down(); for (let i = 0; i < 40; i++) await page.mouse.move(b.x + 40 + i * 5, b.y + 90 + Math.sin(i / 2.5) * 35); await page.mouse.up(); };
 
-for (let i = 0; i < 80; i++) { if (await fetch(`${URL_}/api/health`).then((r) => r.json()).then((j) => j.worker).catch(() => false)) break; await new Promise((r) => setTimeout(r, 250)); }
+for (let i = 0; i < 80; i++) { if (DEVICE ? await fetch(`${URL_}/convert`, { headers: { 'x-orbit-code': CODE } }).then((r) => r.ok).catch(() => false) : await fetch(`${URL_}/api/health`).then((r) => r.json()).then((j) => j.worker).catch(() => false)) break; await new Promise((r) => setTimeout(r, 250)); }
 const desk = await browser.newContext({ viewport: { width: 1360, height: 860 }, acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] });
 page = await desk.newPage(); watch(page, 'desktop');
 page.setDefaultTimeout(10_000);
 
-await test('set up', async () => {
+const enter = async () => { await page.goto(URL_); await page.getByLabel('Access code').fill(CODE); await B('Open OrbitDrop').click(); await page.getByRole('heading', { name: /Drop files here|Add files/ }).waitFor(); };
+const jobsLeft = () => fs.readdirSync(path.join(F('data'), 'tmp'));
+await device('set up', async () => {
+  await page.goto(URL_); await page.getByLabel('Access code').fill('wrong wrong wrong'); await B('Open OrbitDrop').click(); await page.getByText('access code is not right').waitFor(); await shot('unlock');
+  await enter(); await wide();
+  await page.goto(`${URL_}/settings`); await page.getByLabel('Name', { exact: true }).fill('Alex Morgan'); await B('Save profile').click(); await page.getByText('Profile saved').waitFor();
+});
+await full('set up', async () => {
   await page.goto(URL_); await page.waitForURL('**/login');
   await page.getByLabel('Your name').fill('Alex Morgan'); await page.getByLabel('Email').fill('alex@example.com');
   await page.getByLabel('Password', { exact: true }).fill('correct horse battery'); await page.getByLabel('Repeat password').fill('correct horse battery'); await page.getByLabel('Setup code').fill('wrong');
@@ -78,7 +87,7 @@ await test('set up', async () => {
   await page.getByText('Drop files here').waitFor(); await wide();
 });
 await test('every section opens', async () => {
-  for (const [h, t] of [['transfer', 'Transfer'], ['pdf', 'PDF Studio'], ['image', 'Image Converter'], ['video', 'Video Converter'], ['audio', 'Audio Converter'], ['document', 'Document Converter'], ['compress', 'Compress'], ['sign', 'Sign Documents'], ['archive', 'Archive Tools'], ['tools', 'OCR and more'], ['files', 'My Files'], ['activity', 'Recent Activity'], ['favourites', 'Favourites'], ['settings', 'Settings']]) {
+  for (const [h, t] of [['transfer', DEVICE ? 'Share' : 'Transfer'], ['pdf', 'PDF Studio'], ['image', 'Image Converter'], ['video', 'Video Converter'], ['audio', 'Audio Converter'], ['document', 'Document Converter'], ['compress', 'Compress'], ['sign', 'Sign Documents'], ['archive', 'Archive Tools'], ['tools', 'OCR and more'], ['files', 'My Files'], ['activity', 'Recent Activity'], ['favourites', 'Favourites'], ['settings', 'Settings']]) {
     await page.goto(`${URL_}/${h}`); await page.getByRole('heading', { level: 1, name: t }).waitFor(); await page.waitForTimeout(150); await wide(h);
   }
   await shot('settings-light', { fullPage: true });
@@ -108,7 +117,7 @@ await test('notifications and jump to the result', async () => {
   await B(/^Notifications/).click(); const d = page.getByRole('dialog', { name: 'Notifications' }); await d.getByRole('link').first().waitFor(); await shot('notifications'); await d.getByRole('link').first().click(); await page.waitForURL('**/activity'); await page.getByRole('button', { name: /agreement|broken/ }).first().click(); await page.getByText('1 done, 1 failed').first().waitFor(); await shot('activity');
 });
 await test('dashboard drop, folder drop and paste', async () => {
-  await page.goto(URL_);
+  await page.goto(URL_); await page.locator('section[aria-labelledby]').waitFor();
   await page.evaluate(() => { const d = new DataTransfer(); d.items.add(new File(['a,b\n1,2'], 'table.csv', { type: 'text/csv' })); document.querySelector('section[aria-labelledby]').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: d })); });
   await page.getByText('table.csv').first().waitFor();
   await page.evaluate(() => { const d = new DataTransfer(); d.items.add(new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], 'image.png', { type: 'image/png' })); dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true })); });
@@ -119,7 +128,7 @@ await test('files sent from the share sheet arrive', async () => {
   await page.evaluate(async () => { const f = new FormData(); f.append('files', new File(['hello'], 'from phone.txt', { type: 'text/plain' })); await fetch('/share-target', { method: 'POST', body: f }); });
   await page.goto(`${URL_}/?shared=1`); await page.getByText('from phone.txt').first().waitFor();
 });
-await test('large upload: pause, reload, resume; bytes identical', async () => {
+await full('large upload: pause, reload, resume; bytes identical', async () => {
   const size = Number(process.env.BIG_MB ?? 300) * 1048576, h = crypto.createHash('sha256'), fd = fs.openSync(F('big.bin'), 'w');
   for (let n = 0; n < size; n += 8388608) { const b = crypto.randomBytes(8388608); h.update(b); fs.writeSync(fd, b); } fs.closeSync(fd);
   await page.goto(`${URL_}/files`);
@@ -176,7 +185,7 @@ await test('sign a PDF with a drawn signature, then seal and validate', async ()
   await page.getByTestId('pick-check').setInputFiles(F('tampered.pdf')); await page.getByText('Changed after signing, or damaged').waitFor();
 });
 let signUrl;
-await test('request signatures from two people, in order', async () => {
+await full('request signatures from two people, in order', async () => {
   await page.goto(`${URL_}/sign?tab=request`); await upload('sign-ask', 'agreement.pdf'); await page.getByRole('heading', { name: /Request signatures:/ }).waitFor(); await page.locator('[data-place="0"]').waitFor();
   await page.getByLabel('Signer 1 name').fill('Sam Lee'); await B('Add signer').click(); await page.getByLabel('Signer 2 name').fill('Kim Park'); await page.getByLabel('Sign in this order').click();
   for (const [w, y] of [[0, 250], [1, 420]]) { await page.getByLabel('Fields for').selectOption(String(w)); await B('Signature', { exact: true }).click(); await page.locator('[data-place="0"]').click({ position: { x: 200, y } }); }
@@ -184,7 +193,7 @@ await test('request signatures from two people, in order', async () => {
   await B('Send', { exact: true }).click(); await page.getByRole('heading', { name: 'Audit history' }).waitFor(); await page.getByText('Complete: every entry').waitFor(); await shot('request-detail');
   signUrl = await page.locator('[data-url]').evaluateAll((l) => l.map((x) => x.dataset.url)); ok(signUrl.length === 2, 'links');
 });
-await test('share link with password and limit', async () => {
+await full('share link with password and limit', async () => {
   await page.goto(`${URL_}/transfer`); await upload('transfer', 'beach.jpg', 'notes.md'); await page.getByText('notes.md').first().waitFor(); await B('Remove beach.jpg').waitFor();
   await page.getByLabel('Title').fill('Holiday photos'); await page.getByLabel('Password').fill('sunny'); await page.getByLabel('Download limit').fill('1'); await shot('transfer'); await B('Create link').click();
   const u = await page.getByTestId('share-url').innerText(); await shot('share-link');
@@ -205,7 +214,7 @@ await test('My Files: folder, rename, favourite, move, trash, restore', async ()
   await m('Plan.md', 'Move'); await page.getByRole('dialog').getByRole('button', { name: 'Work' }).click(); await B('More for Plan.md').waitFor({ state: 'detached' }); await B(/^Work/).first().click(); await B('More for Plan.md').waitFor();
   await m('Plan.md', 'Move to trash'); await B('More for Plan.md').waitFor({ state: 'detached' }); await page.goto(`${URL_}/files?view=trash`); await m('Plan.md', 'Restore'); await page.goto(`${URL_}/favourites`); await B('More for Plan.md').waitFor();
 });
-await test('passkey: add, sign out, sign in', async () => {
+await full('passkey: add, sign out, sign in', async () => {
   const cdp = await desk.newCDPSession(page); await cdp.send('WebAuthn.enable'); await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
   await page.goto(`${URL_}/settings`); await B('Add a passkey').click(); await page.getByText('Passkey added').waitFor(); await B('Sign out', { exact: true }).first().click(); await page.waitForURL('**/login'); await B('Use a passkey').click(); await page.getByText('Drop files here').waitFor();
 });
@@ -213,9 +222,52 @@ await test('dark theme', async () => {
   await page.goto(URL_); await B('Use dark theme').click(); await page.waitForTimeout(400); await page.reload(); ok(await page.evaluate(() => document.documentElement.classList.contains('dark')), 'not kept'); await page.waitForTimeout(1500); await shot('dashboard-dark', { fullPage: true });
 });
 
+// ---- what only the on-device version does ----
+await device('files stay after a reload, and nothing stays in the converter', async () => {
+  const size = Number(process.env.BIG_MB ?? 150) * 1048576, h = crypto.createHash('sha256'), fd = fs.openSync(F('big.bin'), 'w');
+  for (let n = 0; n < size; n += 8388608) { const b = crypto.randomBytes(8388608); h.update(b); fs.writeSync(fd, b); } fs.closeSync(fd); const want = h.digest('hex');
+  await page.goto(`${URL_}/files`); await upload('library', 'big.bin'); await B('More for big.bin').waitFor({ timeout: 60_000 }); await page.reload(); await B('More for big.bin').click();
+  const f = await saved(() => page.getByRole('menuitem', { name: 'Download' }).click()); const g = crypto.createHash('sha256'); for await (const c of fs.createReadStream(f)) g.update(c); ok(g.digest('hex') === want, 'content differs'); fs.rmSync(f);
+  await page.goto(`${URL_}/tools?tool=util.hash`); await upload('ocr', 'big.bin').catch(() => page.locator('input[type=file]').first().setInputFiles(F('big.bin')));
+  await B('Check', { exact: true }).click(); await page.getByText(want).waitFor({ timeout: 60_000 }); fs.rmSync(F('big.bin'));
+  await page.waitForTimeout(2000); ok(!jobsLeft().length, `left in the converter: ${jobsLeft()}`);
+});
+await device('cancel stops the converter and cleans up', async () => {
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=1920x1080:d=40', '-f', 'lavfi', '-i', 'sine=d=40', '-c:v', 'libx264', '-preset', 'ultrafast', '-shortest', F('clip.mp4')]);
+  await page.goto(`${URL_}/video?tool=video.convert&format=webm`); await upload('video', 'clip.mp4'); await B(/^(Convert|Start)$/).click(); await page.getByText(/^Converting/).waitFor({ timeout: 20_000 }); await page.waitForTimeout(800); await shot('converting');
+  await B('Cancel', { exact: true }).click(); await page.getByRole('heading', { name: 'Cancelled' }).waitFor(); await page.waitForTimeout(2200); ok(!jobsLeft().length, 'files left behind');
+  ok(!execFileSync('sh', ['-c', `ps ax -o args | grep "^ffmpeg.*${path.basename(tmp)}" || true`]).toString().trim(), 'ffmpeg still runs');
+});
+await device('a job cut off by closing the page carries on when it reopens', async () => {
+  await page.goto(`${URL_}/video?tool=video.convert&format=mp4`); await upload('video', 'clip.mp4'); await B(/^(Convert|Start)$/).click(); await page.getByText(/^(Converting|Processing)/).waitFor({ timeout: 20_000 });
+  page.once('dialog', (d) => d.accept()); await page.goto(`${URL_}/activity`); const row = page.getByRole('button', { name: /clip\.mp4/ }).first(); await row.waitFor(); await page.waitForFunction(() => /completed/.test(document.querySelector('main li')?.textContent ?? ''), null, { timeout: 120_000 });
+});
+await device('private job: original goes, password is not kept', async () => {
+  await page.goto(`${URL_}/pdf?tool=pdf.protect`); fs.copyFileSync(F('agreement.pdf'), F('secret.pdf')); await upload('pdf', 'secret.pdf'); await B('Remove secret.pdf from the list').waitFor(); await page.getByLabel(/password/i).first().fill('hunter2hunter2'); await page.getByLabel('Private: delete afterwards').click(); await B('Protect', { exact: true }).click(); await page.getByRole('heading', { name: 'Finished' }).waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(500);
+  const all = await page.evaluate(() => new Promise((res) => { const o = indexedDB.open('orbitdrop'); o.onsuccess = () => { const t = o.result.transaction(['files', 'jobs', 'batches']); const a = t.objectStore('files').getAll(), b = t.objectStore('jobs').getAll(), c = t.objectStore('batches').getAll(); t.oncomplete = () => res([JSON.stringify(a.result.map((f) => f.name)), JSON.stringify([b.result, c.result])]); }; }));
+  ok(!all[0].includes('"secret.pdf"'), 'the original is still here'); ok(!all[1].includes('hunter2'), 'the password was kept');
+});
+await device('backup moves everything to another device', async () => {
+  await page.goto(`${URL_}/settings`); await page.getByText('No backup made yet.').waitFor(); const z = await saved(() => B('Download backup').click()); await page.getByText(/^Last backup/).waitFor(); execFileSync('unzip', ['-tq', z]); await shot('settings', { fullPage: true });
+  const c = await browser.newContext({ acceptDownloads: true }), main = page; page = await c.newPage(); watch(page, 'second'); page.setDefaultTimeout(10_000); await enter();
+  await page.goto(`${URL_}/settings`); await page.getByTestId('restore').setInputFiles(z); await page.getByText(/files restored/).waitFor(); ok((await page.getByLabel('Name', { exact: true }).inputValue()) === 'Alex Morgan', 'profile'); await page.goto(`${URL_}/files`); await B(/^More for /).first().waitFor(); ok((await B(/^More for /).count()) > 5, 'files'); await page.goto(`${URL_}/sign?tab=certificates`); await page.getByRole('listitem').getByText('Alex Morgan (self-signed)').waitFor();
+  await page.goto(`${URL_}/settings`); await page.getByTestId('restore').setInputFiles(F('notes.md')); await page.getByText('not an OrbitDrop backup').waitFor(); await c.close(); page = main;
+});
+await device('opens and shows files without a connection', async () => {
+  await page.goto(URL_); await page.waitForFunction(async () => { const k = (await caches.keys()).find((x) => x.startsWith('orbit-app-')); return k && (await (await caches.open(k)).keys()).length > 40; }, null, { timeout: 30_000 });
+  await desk.setOffline(true);
+  await page.goto(`${URL_}/files`); await B(/^More for /).first().waitFor(); await page.getByRole('button', { name: /beach\.jpg|agreement/ }).first().click(); await page.getByRole('dialog').locator('img, canvas').first().waitFor(); await shot('offline');
+  await page.goto(`${URL_}/image?tool=image.convert`); await upload('image', 'beach.jpg'); await B('Convert', { exact: true }).or(B('Start', { exact: true })).click(); await page.getByText(/waiting for a connection/).waitFor(); await desk.setOffline(false); await page.getByRole('heading', { name: 'Finished' }).waitFor({ timeout: 30_000 });
+});
+await device('too large for one conversion is explained', async () => {
+  fs.writeFileSync(F('huge.bin'), Buffer.alloc(210 * 1048576, 7)); await page.goto(`${URL_}/tools?tool=util.hash`); await page.locator('input[type=file]').first().setInputFiles(F('huge.bin')); await B('Check', { exact: true }).click(); await page.getByText('One conversion can take up to 200 MB').waitFor({ timeout: 40_000 });
+});
+
 // ---- phone ----
 const phone = await browser.newContext({ ...devices['iPhone 15'], acceptDownloads: true, storageState: await desk.storageState() });
 page = await phone.newPage(); watch(page, 'phone'); page.setDefaultTimeout(10_000);
+if (DEVICE) await enter();
 const touch = await phone.newCDPSession(page);
 const swipe = async (pts) => { await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: pts[0][0], y: pts[0][1] }] }); for (const [x, y] of pts.slice(1)) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] }); await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); };
 const finger = async () => { const b = await page.getByTestId('sig-pad').boundingBox(); await swipe(Array.from({ length: 30 }, (_, i) => [b.x + 40 + i * 8, b.y + 90 + Math.sin(i / 2) * 35])); };
@@ -227,7 +279,7 @@ await test('phone: every tool form fits and opens', async () => {
   let n = 0;
   for (const h of ['pdf?tool=pdf.merge', 'image', 'video', 'audio', 'document', 'archive', 'tools']) {
     await page.goto(`${URL_}/${h}`); await page.getByRole('tab').first().waitFor();
-    for (const t of await page.getByRole('tab').all()) { await t.click(); const shut = page.locator('aside details:not([open]) > summary'); while (await shut.count()) await shut.first().click(); await wide(`${h} ${await t.innerText()}`); n++; }
+    for (const t of await page.getByRole('tab').all()) { await t.click(); await page.waitForFunction((e) => e.getAttribute('aria-selected') === 'true', await t.elementHandle()); const shut = page.locator('aside details:not([open]) > summary'); while (await shut.count()) await shut.first().click(); await wide(`${h} ${await t.innerText()}`); n++; }
   }
   ok(n >= 34, `only ${n} tools`);
 });
@@ -240,7 +292,7 @@ await test('phone: edit and sign a PDF by touch', async () => {
   const a = await page.locator('[data-item=image]').boundingBox(); await swipe(Array.from({ length: 8 }, (_, i) => [a.x + a.width / 2, a.y + a.height / 2 + i * 5])); const b = await page.locator('[data-item=image]').boundingBox(); ok(b.y > a.y + 15, `did not move: ${a.y} to ${b.y}`);
   await B('Close properties').tap(); await B('Save').tap(); await page.getByRole('dialog', { name: 'Saved' }).waitFor(); await wide(); await shot('phone-saved');
 });
-await test('phone: signers complete the request by finger', async () => {
+await full('phone: signers complete the request by finger', async () => {
   const c = await browser.newContext({ ...devices['Pixel 7'], acceptDownloads: true }); const main = page; page = await c.newPage(); watch(page, 'signer'); page.setDefaultTimeout(10_000);
   const t2 = await c.newCDPSession(page); const send = touch.send.bind(touch); touch.send = t2.send.bind(t2);
   await page.goto(signUrl[1]); await page.getByText('It is not your turn yet').waitFor();
@@ -249,6 +301,9 @@ await test('phone: signers complete the request by finger', async () => {
     await page.getByRole('checkbox', { name: /I agree/ }).check(); if (!i) await shot('phone-signer'); await B('Finish signing').tap(); await page.getByRole('heading', { name: 'You have signed' }).waitFor();
   }
   await page.getByRole('link', { name: 'Download signed PDF' }).waitFor({ timeout: 30_000 }); const t = pdfText(await saved(() => page.getByRole('link', { name: 'Download signed PDF' }).tap())); ok(t.startsWith('4\n') && t.includes('Sam Lee') && t.includes('Kim Park'), t.slice(0, 300)); touch.send = send; await c.close(); page = main;
+});
+await device('phone: share page', async () => {
+  await page.goto(`${URL_}/transfer`); await upload('transfer', 'beach.jpg', 'notes.md'); await B('Remove notes.md').waitFor(); const z = await saved(() => B('Download as ZIP').tap()); ok(execFileSync('unzip', ['-Z1', z]).toString().trim().split('\n').length === 2, 'zip'); await wide(); await page.waitForTimeout(600); await shot('phone-share');
 });
 await test('no browser errors', async () => { ok(!errors.length, [...new Set(errors)].join('\n')); });
 await test('no server errors', async () => { const l = log.split('\n').filter((x) => /\[api\]|Error/.test(x)); ok(!l.length, l.slice(0, 5).join('\n')); });

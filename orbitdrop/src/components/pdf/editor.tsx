@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, download, runTool, type FileT, type OutT } from '@/lib/api';
+import { api, download, look, runTool, source, type FileT, type OutT } from '@/lib/api';
 import { oops, toast, useSettings } from '@/lib/state';
 import { IMAGE, OFFICE } from '@/shared/formats';
 import { defaults, TOOL } from '@/shared/tools';
@@ -56,7 +56,7 @@ export function PdfEditor({ file, signMode }: { file: FileT; signMode: boolean }
   useEffect(() => {
     let stop = false;
     (async () => {
-      const d = await openPdf(`/api/files/${file.id}/content`, (retry) => new Promise((give) => setAsk({ retry, give: (s) => { setAsk(null); pass.current = s ?? ''; give(s); } })));
+      const d = await openPdf(await source(file.id), (retry) => new Promise((give) => setAsk({ retry, give: (s) => { setAsk(null); pass.current = s ?? ''; give(s); } })));
       const pages: Page[] = [];
       for (let i = 0; i < d.numPages; i++) {
         const v = (await d.getPage(i + 1)).getViewport({ scale: 1 });
@@ -170,7 +170,7 @@ export function PdfEditor({ file, signMode }: { file: FileT; signMode: boolean }
     try {
       let id = f.id;
       if (f.ext !== 'pdf') id = (await (IMAGE.includes(f.ext) ? runTool('image.topdf', [f.id], { size: 'a4', margin: 0 }) : runTool('doc.convert', [f.id], { format: 'pdf' }))).outputs[0].id;
-      const d = await openPdf(`/api/files/${id}/content`);
+      const d = await openPdf(await source(id));
       const n = extra.length + 1, add: Page[] = [];
       for (let i = 0; i < d.numPages; i++) { const v = (await d.getPage(i + 1)).getViewport({ scale: 1 }); add.push({ uid: uid(), src: 'file', file: n, page: i, w: v.width, h: v.height, rotate: 0, items: [] }); }
       setExtra((x) => [...x, { id, name: f.name, pdf: d }]);
@@ -202,7 +202,7 @@ export function PdfEditor({ file, signMode }: { file: FileT; signMode: boolean }
     const id = dirty ? (await save())?.id : file.id;
     if (!id) return;
     setResult(null);
-    const url = URL.createObjectURL(await (await fetch(`/api/files/${id}/content`)).blob());
+    const url = URL.createObjectURL(await (await look(`/files/${id}/content`)).blob());
     const f = document.createElement('iframe');
     f.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;right:0;bottom:0';
     f.src = url;

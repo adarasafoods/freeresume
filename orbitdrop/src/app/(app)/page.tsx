@@ -10,7 +10,7 @@ import { StorageBar } from '@/components/storage';
 import { Working } from '@/components/shell';
 import { Button, btn } from '@/components/ui';
 import { toolHref } from '@/components/workspace';
-import { api, date, type BatchT, type FileT, type OutT } from '@/lib/api';
+import { api, date, DEVICE, type BatchT, type FileT, type OutT } from '@/lib/api';
 import { hand, oops, toast, useActive, useSettings } from '@/lib/state';
 import { addUploads } from '@/lib/uploads';
 import { bytes } from '@/shared/formats';
@@ -42,7 +42,7 @@ export default function Dashboard() {
   return (
     <div className="grid gap-6">
       <h1 className="sr-only">Dashboard</h1>
-      <DropZone big group="dash" onFile={(f, at) => add([f], at)} onLibrary={(l) => add(l)} title={files.length ? 'Add more files' : undefined} hint="Convert, edit, sign or send. Files dropped here are cleared after a day unless you keep them." />
+      <DropZone big group="dash" onFile={(f, at) => add([f], at)} onLibrary={(l) => add(l)} title={files.length ? 'Add more files' : undefined} hint="Convert, edit, sign or send. Files added here are cleared after a day unless you keep them." />
       {list.length > 0 && (
         <section className="card p-4 sm:p-5" aria-label="Chosen files">
           <ul className="scroll-x flex gap-3 pb-1">{list.map((f) => <li key={f.id} className="relative w-28 shrink-0"><button aria-label={`Preview ${f.name}`} onClick={() => setShow(f)} className="w-full text-left"><Thumb file={f} className="h-24 w-28" /><p className="mt-1.5 truncate text-sm">{f.name}</p><p className="text-[13px] text-soft">{bytes(f.size)}</p></button><button aria-label={`Remove ${f.name}`} className="absolute -top-0.5 -right-0.5 grid size-8 place-items-center" onClick={() => setFiles((o) => o.filter((x) => x.f.id !== f.id))}><i className="grid size-6 place-items-center rounded-full border border-line bg-surface"><X className="size-3.5" /></i></button></li>)}</ul>
@@ -59,7 +59,7 @@ export default function Dashboard() {
       <nav aria-label="Quick conversions" className="scroll-x -mx-4 flex gap-2 px-4 sm:mx-0 sm:flex-wrap sm:px-0">{QUICK.map(([l, h]) => <Link key={l} href={h} className="flex min-h-11 shrink-0 items-center rounded-full border border-line bg-surface px-4 text-sm font-medium hover:border-link hover:text-link">{l}</Link>)}</nav>
       <div className="grid gap-4 sm:grid-cols-2">
         <Link href="/pdf" className="card group flex items-center gap-4 p-5 hover:border-link/60"><FilePen className="size-7 text-link" aria-hidden /><span><strong className="block text-lg font-semibold">PDF editor</strong><span className="text-soft">Text, images, pages, notes and redaction</span></span></Link>
-        <Link href="/sign" className="card group flex items-center gap-4 p-5 hover:border-link/60"><PenLine className="size-7 text-violet dark:text-[#b39bff]" aria-hidden /><span><strong className="block text-lg font-semibold">Sign documents</strong><span className="text-soft">Sign yourself, or ask others to sign</span></span></Link>
+        <Link href="/sign" className="card group flex items-center gap-4 p-5 hover:border-link/60"><PenLine className="size-7 text-violet dark:text-[#b39bff]" aria-hidden /><span><strong className="block text-lg font-semibold">Sign documents</strong><span className="text-soft">{DEVICE ? 'Draw, type or upload your signature' : 'Sign yourself, or ask others to sign'}</span></span></Link>
       </div>
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <div className="grid min-w-0 gap-6">

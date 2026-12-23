@@ -5,7 +5,7 @@ import { Activity, Archive, AudioLines, Bell, FileText, Film, FolderOpen, Home, 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { api, date, setLocale, type FileT } from '@/lib/api';
+import { api, date, DEVICE, setLocale, type FileT } from '@/lib/api';
 import { applyTheme, oops, toast, useActive, useSaveSettings, useSettings } from '@/lib/state';
 import { setParallel, useUploads } from '@/lib/uploads';
 import { bytes } from '@/shared/formats';
@@ -17,7 +17,7 @@ import { Bar, Button, Dialog } from './ui';
 import { toolHref } from './workspace';
 
 export const NAV: [string, string, LucideIcon][] = [
-  ['/', 'Dashboard', Home], ['/transfer', 'Transfer', Send], ['/pdf', 'PDF Studio', FilePen], ['/image', 'Image Converter', Image], ['/video', 'Video Converter', Film], ['/audio', 'Audio Converter', AudioLines], ['/document', 'Document Converter', FileText], ['/compress', 'Compress', Minimize2], ['/sign', 'Sign Documents', PenLine], ['/archive', 'Archive Tools', Archive], ['/tools', 'OCR and more', Wrench],
+  ['/', 'Dashboard', Home], ['/transfer', DEVICE ? 'Share' : 'Transfer', Send], ['/pdf', 'PDF Studio', FilePen], ['/image', 'Image Converter', Image], ['/video', 'Video Converter', Film], ['/audio', 'Audio Converter', AudioLines], ['/document', 'Document Converter', FileText], ['/compress', 'Compress', Minimize2], ['/sign', 'Sign Documents', PenLine], ['/archive', 'Archive Tools', Archive], ['/tools', 'OCR and more', Wrench],
   ['/files', 'My Files', FolderOpen], ['/activity', 'Recent Activity', Activity], ['/favourites', 'Favourites', Star], ['/settings', 'Settings', Settings],
 ];
 type Notice = { id: number; kind: string; title: string; body: string; link: string; at: number; read: number };
@@ -40,7 +40,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     addEventListener('keydown', k);
     return () => removeEventListener('keydown', k);
   }, []);
-  const { data: notes } = useQuery<{ unread: number; items: Notice[] }>({ queryKey: ['notes'], queryFn: () => api('/system/notifications'), refetchInterval: 10_000 });
+  const { data: notes } = useQuery<{ unread: number; items: Notice[] }>({ queryKey: ['notes'], queryFn: () => api('/system/notifications'), refetchInterval: DEVICE ? 2500 : 10_000 });
   const last = useRef<number | null>(null);
   useEffect(() => {
     if (!notes) return;
@@ -62,7 +62,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <nav aria-label="Main" className="fixed inset-y-0 left-0 z-20 hidden w-62 flex-col gap-0.5 overflow-y-auto border-r border-line bg-surface p-3 lg:flex">
         <Link href="/" className="mb-3 flex items-center gap-2.5 px-2 py-1.5 text-lg font-semibold tracking-tight"><Logo />OrbitDrop</Link>
         {NAV.slice(0, 11).map(item)}<hr className="my-2 border-line" />{NAV.slice(11).map(item)}
-        <button onClick={signOut} className="mt-auto flex min-h-10 items-center gap-3 rounded-xl px-3 text-soft hover:bg-raised"><LogOut className="size-4.5" aria-hidden />Sign out</button>
+        {!DEVICE && <button onClick={signOut} className="mt-auto flex min-h-10 items-center gap-3 rounded-xl px-3 text-soft hover:bg-raised"><LogOut className="size-4.5" aria-hidden />Sign out</button>}
       </nav>
       <header className="sticky top-0 z-10 flex items-center gap-2 border-b border-line bg-bg/90 px-3 py-2 backdrop-blur-md sm:px-6">
         <Link href="/" className="lg:hidden" aria-label="Dashboard"><Logo className="size-9" /></Link>
@@ -75,11 +75,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
       </header>
       <main id="main" className="mx-auto max-w-[1240px] px-4 pt-5 pb-28 sm:px-6 lg:pb-12">{children}</main>
       <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden">
-        {([['/', 'Home', Home], ['/transfer', 'Transfer', Send], ['/pdf', 'PDF', FilePen], ['/files', 'Files', FolderOpen]] as const).map(([h, l, I]) => <Link key={h} href={h} aria-current={on(h) ? 'page' : undefined} className={clsx('flex h-15 flex-col items-center justify-center gap-1 text-xs', on(h) ? 'font-medium text-link' : 'text-soft')}><I className="size-5.5" aria-hidden />{l}</Link>)}
+        {([['/', 'Home', Home], ['/transfer', DEVICE ? 'Share' : 'Transfer', Send], ['/pdf', 'PDF', FilePen], ['/files', 'Files', FolderOpen]] as const).map(([h, l, I]) => <Link key={h} href={h} aria-current={on(h) ? 'page' : undefined} className={clsx('flex h-15 flex-col items-center justify-center gap-1 text-xs', on(h) ? 'font-medium text-link' : 'text-soft')}><I className="size-5.5" aria-hidden />{l}</Link>)}
         <button onClick={() => setMore(true)} className="flex h-15 flex-col items-center justify-center gap-1 text-xs text-soft"><MenuI className="size-5.5" aria-hidden />More</button>
       </nav>
-      <Dialog open={more} onClose={() => setMore(false)} title="All sections"><div className="grid grid-cols-2 gap-1">{NAV.map(item)}<button onClick={signOut} className="flex min-h-10 items-center gap-3 rounded-xl px-3 text-soft"><LogOut className="size-4.5" aria-hidden />Sign out</button></div></Dialog>
-      <Dialog open={bell} onClose={() => setBell(false)} title="Notifications">{notes?.items.length ? <ul className="divide-y divide-line">{notes.items.map((n) => <li key={n.id}><Link href={n.link || '/activity'} className="block py-3 hover:text-link"><p className="font-medium break-words">{n.title}</p>{n.body && <p className="text-sm text-soft break-words">{n.body}</p>}<p className="text-[13px] text-soft">{date(n.at)}</p></Link></li>)}</ul> : <p className="text-soft">Finished conversions, downloads of your links and signatures show up here.</p>}</Dialog>
+      <Dialog open={more} onClose={() => setMore(false)} title="All sections"><div className="grid grid-cols-2 gap-1">{NAV.map(item)}{!DEVICE && <button onClick={signOut} className="flex min-h-10 items-center gap-3 rounded-xl px-3 text-soft"><LogOut className="size-4.5" aria-hidden />Sign out</button>}</div></Dialog>
+      <Dialog open={bell} onClose={() => setBell(false)} title="Notifications">{notes?.items.length ? <ul className="divide-y divide-line">{notes.items.map((n) => <li key={n.id}><Link href={n.link || '/activity'} className="block py-3 hover:text-link"><p className="font-medium break-words">{n.title}</p>{n.body && <p className="text-sm text-soft break-words">{n.body}</p>}<p className="text-[13px] text-soft">{date(n.at)}</p></Link></li>)}</ul> : <p className="text-soft">{DEVICE ? 'Finished conversions show up here.' : 'Finished conversions, downloads of your links and signatures show up here.'}</p>}</Dialog>
       <Dialog open={work} onClose={() => setWork(false)} title="In progress"><Working /></Dialog>
       <Finder open={find} onClose={() => setFind(false)} />
     </div>
@@ -89,7 +89,7 @@ export function Working() {
   const active = useActive(), ups = useUploads((x) => x.list).filter((u) => ['uploading', 'finishing', 'waiting', 'paused'].includes(u.status));
   if (!active.length && !ups.length) return <p className="text-soft">Nothing is running.</p>;
   return <ul className="grid gap-4">
-    {ups.map((u) => <li key={u.key}><p className="truncate text-sm mb-1.5">Uploading {u.name}</p><Bar value={u.size ? (u.sent / u.size) * 100 : 0} label={u.name} /></li>)}
+    {ups.map((u) => <li key={u.key}><p className="truncate text-sm mb-1.5">{DEVICE ? 'Adding' : 'Uploading'} {u.name}</p><Bar value={u.size ? (u.sent / u.size) * 100 : 0} label={u.name} /></li>)}
     {active.map((b) => { const left = b.jobs.filter((j) => !['completed', 'failed', 'cancelled'].includes(j.status)); return <li key={b.id}><div className="flex items-center justify-between gap-3 text-sm mb-1.5"><span className="truncate">{b.label}: {left[0]?.name}</span><button className="text-link min-h-9" onClick={() => api(`/jobs/${b.id}/cancel`, 'POST').catch(oops)}>Cancel</button></div><Bar value={b.jobs.reduce((a, j) => a + (left.includes(j) ? j.progress : 100), 0) / b.jobs.length} label={b.label} /></li>; })}
   </ul>;
 }
