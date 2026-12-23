@@ -1,6 +1,0 @@
-{$DOMAIN} {
-	header Strict-Transport-Security "max-age=31536000"
-	reverse_proxy web:3000 {
-		flush_interval -1
-	}
-}
